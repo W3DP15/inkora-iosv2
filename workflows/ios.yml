@@ -1,0 +1,58 @@
+# Builds the Inkora iPhone app for free on GitHub's Mac computers.
+# The result (Inkora.ipa, unsigned) is under the run's "Artifacts". Install it on your iPhone
+# with Sideloadly on Windows using your own Apple ID (re-sign every 7 days).
+name: iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios_app/**"
+      - ".github/workflows/ios.yml"
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Inkora.xcodeproj -scheme Inkora -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Inkora.app
+
+      - name: Pack Inkora.ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Inkora.app Payload/
+          zip -qr Inkora.ipa Payload
+
+      - name: Keep the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios_app/build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkora-iPhone
+          path: ios_app/Inkora.ipa
